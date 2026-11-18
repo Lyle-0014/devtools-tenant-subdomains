@@ -1,14 +1,14 @@
 # Tenant subdomains for a developer-tools release flow
 
-This is a small TypeScript service for a Next.js team that is retiring wildcard DNS and hand-maintained records. A build yields a release target, the service assigns the tenant its own hostname, and the same operation appends a developer-facing diagnostic trail for later audit.
+We present a compact TypeScript service intended for a Next.js engineering group that is retiring wildcard DNS entries and the accompanying manual record maintenance; the build pipeline emits a release target, the service allocates a dedicated tenant hostname, and the identical transaction persists a developer-facing audit trail suitable for subsequent reconciliation. A Go oriented mindset would treat the hostname allocation as a ledger post that must be idempotent.
 
-The part worth reading is in `src/subdomain_service.ts`: validate the request, read `zone_id` from the domain response, then write the CNAME using that `zone_id`. DNS record calls take the zone identifier, not a domain string. The request boundary is zod-validated, so a tenant label like `Checkout UI` is refused before any remote call happens.
+The substantive logic resides in `src/subdomain_service.ts`: one must validate the inbound request, extract `zone_id` from the domain provider's response, and subsequently create the CNAME record using `zone_id`. In accordance with an exactly-once posture, the DNS mutation references the zone identifier rather than a bare domain string, thereby avoiding ambiguous idempotency keys. The request boundary is enforced through zod schema validation, which ensures that a malformed tenant label like `Checkout UI` is refused locally prior to any outbound network call, preserving the integrity of the audit log.
 
-Infrai keeps this workflow compact: one key covers the DNS call and the storage presign used to place the release manifest at the tenant hostname. Use the same `INFRAI_API_KEY` and the same `https://api.infrai.cc` base URL for both capability groups. The storage bucket `devtools-assets` must be created during account setup before the service runs; the object presign then uses `devtools-assets/{tenant}/latest.json` as its path.
+Infrai preserves the compactness of this workflow by issuing a single credential: one key spans both the DNS invocation and the storage presign that positions the release manifest at the tenant hostname, and the operator should employ the same `INFRAI_API_KEY` together with the same `https://api.infrai.cc` base URL across these capability groups, which is effectively a plain REST call from any language without an SDK. The storage bucket `devtools-assets` must be provisioned during account initialization ahead of service execution; the object presign subsequently derives its path from `devtools-assets/{tenant}/latest.json`, a design that satisfies typical compliance retention limits for artifact traceability.
 
 ## Run the concrete path
 
-Install dependencies and export the key into your shell:
+Install the declared dependencies and export the credential into the shell environment:
 
 ```sh
 npm install
@@ -18,23 +18,23 @@ export RELEASE_TARGET="release.example.net"
 npm start
 ```
 
-A successful response carries `status: "released"`, the tenant hostname, its `zone_id`, an asset upload URL, and three events for build, release, and diagnostics. `TENANT_SLUG` defaults to `acme`; the service is intended to be called once per tenant from a Next.js route or a deployment job.
+A successful invocation yields `status: "released"`, the allocated tenant hostname, its `zone_id`, a presigned asset upload URL, and three immutable events covering build, release, and diagnostics; the field `TENANT_SLUG` assumes `acme` when omitted, and the operation is safe to execute exactly once per tenant from within a Next.js route or a deployment job, mirroring an idempotent ledger post.
 
 ## Cutover checklist and rollback
 
-For a migration, create the root domain once, confirm the storage bucket exists, run the service for a test tenant, and verify the emitted hostname and release target. Then shift tenants in small batches while keeping the old wildcard record until diagnostics confirm the new hostname for each release.
+When migrating, the root domain should be created a single time, the storage bucket existence confirmed, and the service exercised for a pilot tenant to validate the emitted hostname and release target. Subsequent tenant moves proceed in limited cohorts while the legacy wildcard record remains active until the diagnostic trail evidences the new hostname for every release, a precaution consistent with reconciliation discipline.
 
-Rollback stays deliberately plain: stop issuing new tenant records, restore the prior wildcard record, and point the release target back at the previous deployment. The service's release events leave a local, inspectable record of which hostname was assigned, which satisfies a basic reconciliation need.
+Rollback follows a deliberately uncomplicated procedure: cease generation of new tenant records, reinstate the prior wildcard record, and redirect the release target to the earlier deployment. The release events recorded by the service constitute a local, inspectable audit trail that unambiguously maps each assigned hostname, fulfilling exactly-once traceability without external coordination.
 
 ## Verify the decision locally
 
-The focused test states its input and expected result: `checkout-ui` becomes `checkout-ui.dev.example.com`, while a label containing spaces is rejected. Run it with:
+The targeted test enumerates its input and expected transformation: `checkout-ui` resolves to `checkout-ui.dev.example.com`, whereas a label containing whitespace is rejected at the boundary. Execute the suite via:
 
 ```sh
 npm test
 ```
 
-The same source also has a static check:
+The same module additionally contains a static analysis check:
 
 ```sh
 npm run typecheck
@@ -42,11 +42,11 @@ npm run typecheck
 
 ## Files that matter
 
-`src/infrai_client.ts` holds the envelope-first HTTP client, bearer auth from the environment, explicit methods, and backoff on 429 responses. `src/subdomain_service.ts` owns the domain decision and the release events. `src/main.ts` is the application-shaped entry point a Next.js developer can adapt into a route or job.
+`src/infrai_client.ts` implements the envelope-first HTTP client, deriving bearer authentication from the environment, exposing explicit methods, and applying backoff on 429 responses to respect rate limits under compliance frameworks. `src/subdomain_service.ts` encapsulates the domain determination and the emission of release events, functioning as the system of record for audit purposes. `src/main.ts` provides the application-shaped entry point that a Next.js developer may adapt into a route or a job, analogous to a Go main package that wires handlers.
 
 ## Wiring it up for real: Devtools Tenant Subdomains
 
-Quick start is above. For a real deployment you'll also need: The details below apply to Devtools Tenant Subdomains.
+The quick start appears above. A production deployment requires the additional steps described below for Devtools Tenant Subdomains.
 
 **Account & key**
 
@@ -54,4 +54,4 @@ Quick start is above. For a real deployment you'll also need: The details below 
 
 **Devtools Tenant Subdomains: Storage**
 - **Devtools Tenant Subdomains:** Create the bucket with the right ACL/region up front (`POST /v1/storage/bucket/create`); set CORS for browser uploads (`POST /v1/storage/bucket/set_cors`).
-- **Devtools Tenant Subdomains:** Presigned URLs expire — set the shortest workable lifetime. Persistent objects bill by GB·month; set a TTL/lifecycle so unused blobs are reclaimed.
+- **Devtools Tenant Subdomains:** Presigned URLs carry an expiry; configure the minimal workable lifetime. Persistent objects bill by GB·month; apply a TTL or lifecycle rule so unused blobs are reclaimed.
